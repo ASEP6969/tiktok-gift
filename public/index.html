@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TikTok Gift Voice Alert</title>
+<style>
+  :root {
+    --bg: #0f0f14;
+    --card: #1a1a24;
+    --accent: #fe2c55;
+    --accent2: #25f4ee;
+    --text: #f2f2f5;
+    --muted: #9a9aa6;
+    --ok: #2ecc71;
+    --warn: #f5a623;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: linear-gradient(160deg, var(--bg), #17131d);
+    color: var(--text);
+    min-height: 100vh;
+    padding: 20px;
+  }
+  .wrap { max-width: 480px; margin: 0 auto; }
+  h1 {
+    font-size: 1.3rem;
+    text-align: center;
+    margin: 8px 0 4px;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .subtitle { text-align: center; color: var(--muted); font-size: 0.85rem; margin-bottom: 20px; }
+  .card {
+    background: var(--card);
+    border-radius: 16px;
+    padding: 18px;
+    margin-bottom: 16px;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+  }
+  label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 6px; }
+  input[type=text] {
+    width: 100%;
+    padding: 12px;
+    border-radius: 10px;
+    border: 1px solid #33333f;
+    background: #0f0f14;
+    color: var(--text);
+    font-size: 0.95rem;
+    margin-bottom: 12px;
+  }
+  select {
+    width: 100%;
+    padding: 10px;
+    border-radius: 10px;
+    border: 1px solid #33333f;
+    background: #0f0f14;
+    color: var(--text);
+    margin-bottom: 4px;
+  }
+  button {
+    width: 100%;
+    padding: 14px;
+    border: none;
+    border-radius: 12px;
+    font-size: 1rem;
+    font-weight: 600;
+    cursor: pointer;
+    margin-top: 6px;
+  }
+  .btn-main {
+    background: linear-gradient(90deg, var(--accent), #ff5c7a);
+    color: white;
+  }
+  .btn-main:disabled { opacity: 0.5; cursor: default; }
+  .btn-secondary {
+    background: #262633;
+    color: var(--text);
+  }
+  .status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.85rem;
+    color: var(--muted);
+    margin-top: 10px;
+  }
+  .dot {
+    width: 9px; height: 9px; border-radius: 50%;
+    background: #555;
+    flex-shrink: 0;
+  }
+  .dot.connected { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .dot.error { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+  .log { max-height: 320px; overflow-y: auto; }
+  .log-item {
+    background: #0f0f14;
+    border-left: 3px solid var(--accent2);
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-bottom: 8px;
+    font-size: 0.88rem;
+    animation: pop 0.25s ease;
+  }
+  .log-item b { color: var(--accent2); }
+  .log-empty { color: var(--muted); font-size: 0.85rem; text-align: center; padding: 20px 0; }
+  @keyframes pop { from { transform: scale(0.96); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  .row { display: flex; gap: 10px; }
+  .row button { flex: 1; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🎁 TikTok Gift Voice Alert</h1>
+  <p class="subtitle">Suara AI otomatis berterima kasih setiap ada gift masuk</p>
+
+  <div class="card">
+    <label for="serverAddr">Alamat server (IP laptop kamu)</label>
+    <input type="text" id="serverAddr" placeholder="contoh: 192.168.1.5:8080" />
+
+    <label for="voiceSelect">Pilih suara</label>
+    <select id="voiceSelect"></select>
+
+    <button class="btn-main" id="startBtn">▶️ Mulai Dengarkan</button>
+    <div class="row">
+      <button class="btn-secondary" id="testBtn">🔊 Tes Suara</button>
+      <button class="btn-secondary" id="stopBtn" disabled>⏹️ Berhenti</button>
+    </div>
+
+    <div class="status">
+      <span class="dot" id="statusDot"></span>
+      <span id="statusText">Belum terhubung</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <label style="margin-bottom:10px;">Riwayat Gift</label>
+    <div class="log" id="log">
+      <div class="log-empty">Belum ada gift masuk.</div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const serverAddr = $('serverAddr');
+const voiceSelect = $('voiceSelect');
+const startBtn = $('startBtn');
+const stopBtn = $('stopBtn');
+const testBtn = $('testBtn');
+const statusDot = $('statusDot');
+const statusText = $('statusText');
+const logEl = $('log');
+
+let ws = null;
+let selectedVoice = null;
+
+// Isi otomatis alamat server jika halaman ini dibuka langsung dari server itu sendiri
+if (location.hostname && location.hostname !== '') {
+  serverAddr.value = location.host;
+}
+
+// ==== Muat daftar suara TTS yang tersedia di browser ====
+function loadVoices() {
+  const voices = speechSynthesis.getVoices();
+  voiceSelect.innerHTML = '';
+  const idVoices = voices.filter(v => v.lang.toLowerCase().startsWith('id'));
+  const list = idVoices.length ? idVoices : voices;
+
+  list.forEach((v, i) => {
+    const opt = document.createElement('option');
+    opt.value = v.name;
+    opt.textContent = `${v.name} (${v.lang})`;
+    voiceSelect.appendChild(opt);
+  });
+
+  if (!idVoices.length && voices.length) {
+    const warn = document.createElement('option');
+    warn.disabled = true;
+    warn.textContent = '⚠️ Suara Bahasa Indonesia tidak ditemukan, pakai default';
+    voiceSelect.prepend(warn);
+  }
+
+  selectedVoice = list[0] || null;
+}
+speechSynthesis.onvoiceschanged = loadVoices;
+loadVoices();
+
+voiceSelect.addEventListener('change', () => {
+  const voices = speechSynthesis.getVoices();
+  selectedVoice = voices.find(v => v.name === voiceSelect.value) || null;
+});
+
+// ==== Fungsi bicara ====
+function speak(text) {
+  const utter = new SpeechSynthesisUtterance(text);
+  if (selectedVoice) utter.voice = selectedVoice;
+  utter.lang = selectedVoice ? selectedVoice.lang : 'id-ID';
+  utter.rate = 1;
+  utter.pitch = 1;
+  speechSynthesis.speak(utter);
+}
+
+function ucapkanGift(username, giftName, count) {
+  const jumlahText = count > 1 ? `sebanyak ${count}` : '';
+  const text = `Terima kasih @${username} telah memberikan hadiah ${giftName} ${jumlahText}, semoga orang baik diberikan kelimpahan rezekinya`;
+  speak(text.replace(/\s+/g, ' ').trim());
+}
+
+testBtn.addEventListener('click', () => {
+  ucapkanGift('username_contoh', 'Mawar', 3);
+});
+
+// ==== Tambah entri ke log ====
+function addLog(username, giftName, count) {
+  const empty = logEl.querySelector('.log-empty');
+  if (empty) empty.remove();
+
+  const item = document.createElement('div');
+  item.className = 'log-item';
+  const time = new Date().toLocaleTimeString('id-ID');
+  item.innerHTML = `<b>@${username}</b> mengirim <b>${giftName}</b> x${count} <span style="color:var(--muted); float:right;">${time}</span>`;
+  logEl.prepend(item);
+}
+
+// ==== Koneksi WebSocket ke server ====
+function setStatus(text, state) {
+  statusText.textContent = text;
+  statusDot.className = 'dot' + (state ? ' ' + state : '');
+}
+
+function connect() {
+  const addr = serverAddr.value.trim();
+  if (!addr) {
+    alert('Isi dulu alamat server (IP laptop kamu), contoh: 192.168.1.5:8080');
+    return;
+  }
+
+  ws = new WebSocket(`ws://${addr}`);
+
+  ws.onopen = () => {
+    setStatus('Tersambung ke server, menunggu LIVE...', 'connected');
+    startBtn.disabled = true;
+    stopBtn.disabled = false;
+  };
+
+  ws.onmessage = (event) => {
+    const data = JSON.parse(event.data);
+    if (data.type === 'status') {
+      setStatus(data.message, 'connected');
+    } else if (data.type === 'gift') {
+      addLog(data.username, data.giftName, data.count);
+      ucapkanGift(data.username, data.giftName, data.count);
+    }
+  };
+
+  ws.onerror = () => setStatus('Gagal konek ke server. Cek alamat & jaringan.', 'error');
+
+  ws.onclose = () => {
+    setStatus('Terputus dari server', 'error');
+    startBtn.disabled = false;
+    stopBtn.disabled = true;
+  };
+}
+
+startBtn.addEventListener('click', () => {
+  // Trik: ucapkan kalimat kosong dulu untuk "membuka izin" audio di browser mobile
+  speak('Siap mendengarkan gift.');
+  connect();
+});
+
+stopBtn.addEventListener('click', () => {
+  if (ws) ws.close();
+});
+</script>
+</body>
+</html>

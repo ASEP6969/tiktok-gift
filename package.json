@@ -1,0 +1,14 @@
+{
+  "name": "tiktok-gift-alert",
+  "version": "1.0.0",
+  "description": "Server pendengar gift TikTok LIVE yang mengirim event ke halaman web untuk dibacakan suara AI",
+  "main": "server.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "tiktok-live-connector": "^2.0.0",
+    "ws": "^8.18.0"
+  }
+}
